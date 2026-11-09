@@ -1,5 +1,5 @@
 {
- "updated": "2026-11-09T02:24+07:00",
+ "updated": "2026-11-10T03:58+07:00",
  "source": "MQL5 + TradingEconomics; jadwal OMB/BLS/BEA/Fed",
  "events": [
   {
@@ -2587,6 +2587,210 @@
    "x": "?"
   },
   {
+   "date": "2026-12-10",
+   "t": "02.00",
+   "key": "fed interest rate decision",
+   "e": "FOMC · keputusan",
+   "r": "",
+   "i": "hi",
+   "p": "4%",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-10",
+   "t": "20.30",
+   "key": "core inflation rate mom",
+   "e": "Core CPI m/m",
+   "r": "Nov",
+   "i": "hi",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-10",
+   "t": "20.30",
+   "key": "core inflation rate yoy",
+   "e": "Core CPI y/y",
+   "r": "Nov",
+   "i": "hi",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-10",
+   "t": "20.30",
+   "key": "inflation rate mom",
+   "e": "CPI m/m",
+   "r": "Nov",
+   "i": "hi",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-10",
+   "t": "20.30",
+   "key": "inflation rate yoy",
+   "e": "CPI y/y",
+   "r": "Nov",
+   "i": "hi",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-10",
+   "t": "20.30",
+   "key": "initial jobless claims",
+   "e": "Klaim Pengangguran Awal",
+   "r": "pekan 5 Des",
+   "i": "md",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-15",
+   "t": "20.30",
+   "key": "ppi mom",
+   "e": "PPI m/m",
+   "r": "Nov",
+   "i": "hi",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-15",
+   "t": "20.30",
+   "key": "core ppi mom",
+   "e": "Core PPI m/m",
+   "r": "Nov",
+   "i": "md",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-15",
+   "t": "20.30",
+   "key": "core ppi yoy",
+   "e": "Core PPI y/y",
+   "r": "Nov",
+   "i": "lo",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-15",
+   "t": "20.30",
+   "key": "ppi yoy",
+   "e": "PPI y/y",
+   "r": "Nov",
+   "i": "md",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-16",
+   "t": "20.30",
+   "key": "retail sales mom",
+   "e": "Retail Sales m/m",
+   "r": "Nov",
+   "i": "md",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-17",
+   "t": "20.30",
+   "key": "initial jobless claims",
+   "e": "Klaim Pengangguran Awal",
+   "r": "pekan 12 Des",
+   "i": "md",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-23",
+   "t": "20.30",
+   "key": "core pce price index mom",
+   "e": "Core PCE m/m",
+   "r": "Nov",
+   "i": "hi",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-23",
+   "t": "20.30",
+   "key": "gdp growth rate qoq final",
+   "e": "GDP q/q · Q3 final",
+   "r": "Q3",
+   "i": "lo",
+   "p": "2,2%",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-23",
+   "t": "20.30",
+   "key": "pce price index yoy",
+   "e": "PCE Price Index y/y",
+   "r": "Nov",
+   "i": "md",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-23",
+   "t": "20.30",
+   "key": "core pce price index yoy",
+   "e": "Core PCE y/y",
+   "r": "Nov",
+   "i": "hi",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-24",
+   "t": "20.30",
+   "key": "initial jobless claims",
+   "e": "Klaim Pengangguran Awal",
+   "r": "pekan 19 Des",
+   "i": "md",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
    "date": "2026-12-25",
    "t": "—",
    "key": "holiday",
@@ -2597,6 +2801,30 @@
    "c": "—",
    "a": null,
    "x": "nt"
+  },
+  {
+   "date": "2026-12-31",
+   "t": "02.00",
+   "key": "fomc minutes",
+   "e": "Notulen FOMC",
+   "r": "",
+   "i": "lo",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
+  },
+  {
+   "date": "2026-12-31",
+   "t": "20.30",
+   "key": "initial jobless claims",
+   "e": "Klaim Pengangguran Awal",
+   "r": "pekan 26 Des",
+   "i": "md",
+   "p": "—",
+   "c": "—",
+   "a": null,
+   "x": "?"
   }
  ]
 }
