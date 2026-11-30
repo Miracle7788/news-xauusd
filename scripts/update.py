@@ -1,4 +1,11 @@
-"""Tarik kalender ekonomi AS dari TradingEconomics dan perbarui data/events.json.
+"""Tarik kalender ekonomi AS dan perbarui data/events.json.
+
+Sumber: feed publik FairEconomy (ForexFactory) ff_calendar_thisweek.json, yang
+memberi jam rilis, previous, dan konsensus minggu berjalan. Feed ini TIDAK memuat angka
+aktual, jadi kolom aktual tetap diisi manual.
+
+Sejak 11 Nov 2026 tabel kalender TradingEconomics ada di balik AWS WAF (challenge/CAPTCHA
+untuk klien non-browser); sumber itu sengaja dilepas, jangan dicoba ditembus.
 
 Jalan di GitHub Actions tiap 15 menit. Hanya pustaka standar Python.
 File JSON hanya ditulis kalau ada angka yang berubah, supaya tidak ada commit kosong.
@@ -10,19 +17,18 @@ import os
 import pathlib
 import re
 import sys
+import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / "data" / "events.json"
-URL = "https://tradingeconomics.com/united-states/calendar"
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+# Satu permintaan per run: feed membatasi laju (HTTP 429) dan nextweek.json umumnya 404.
+FEED = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+UA = "news-xauusd-updater (+https://github.com/Miracle7788/news-xauusd)"
 
 WIB = dt.timezone(dt.timedelta(hours=7))
-LOOKBACK_DAYS = 10
-LOOKAHEAD_DAYS = 28
 
-# data-event TradingEconomics -> (nama tampil, dampak, polaritas)
+# kunci internal (nama data-event TradingEconomics lama) -> (nama tampil, dampak, polaritas)
 # polaritas +1: aktual di atas konsensus = hawkish = emas tertekan
 # polaritas -1: kebalikannya (pengangguran)
 # polaritas 0 : tanpa arah
@@ -61,50 +67,81 @@ BULAN = {"JAN": "Jan", "FEB": "Feb", "MAR": "Mar", "APR": "Apr", "MAY": "Mei", "
          "JUL": "Jul", "AUG": "Agu", "SEP": "Sep", "OCT": "Okt", "NOV": "Nov", "DEC": "Des"}
 
 
-def fetch_html(start, end):
-    req = urllib.request.Request(URL, headers={
-        "User-Agent": UA,
-        "Accept-Language": "en-US,en;q=0.9",
-        "Cookie": f"cal-custom-range={start}|{end}; cal-timezone-offset=0",
-    })
+# judul FairEconomy -> kunci internal
+FF_TITLES = {
+    "non-farm employment change": "non farm payrolls",
+    "unemployment rate": "unemployment rate",
+    "average hourly earnings y/y": "average hourly earnings yoy",
+    "average hourly earnings m/m": "average hourly earnings mom",
+    "adp non-farm employment change": "adp employment change",
+    "jolts job openings": "jolts job openings",
+    "unemployment claims": "initial jobless claims",
+    "cpi y/y": "inflation rate yoy",
+    "cpi m/m": "inflation rate mom",
+    "core cpi y/y": "core inflation rate yoy",
+    "core cpi m/m": "core inflation rate mom",
+    "ppi y/y": "ppi yoy",
+    "ppi m/m": "ppi mom",
+    "core ppi y/y": "core ppi yoy",
+    "core ppi m/m": "core ppi mom",
+    "retail sales m/m": "retail sales mom",
+    "ism manufacturing pmi": "ism manufacturing pmi",
+    "ism services pmi": "ism services pmi",
+    "prelim uom consumer sentiment": "michigan consumer sentiment prel",
+    "pce price index y/y": "pce price index yoy",
+    "core pce price index y/y": "core pce price index yoy",
+    "core pce price index m/m": "core pce price index mom",
+    "federal funds rate": "fed interest rate decision",
+    "fomc meeting minutes": "fomc minutes",
+    "advance gdp q/q": "gdp growth rate qoq adv",
+    "prelim gdp q/q": "gdp growth rate qoq 2nd est",
+    "final gdp q/q": "gdp growth rate qoq final",
+}
+
+
+def fetch_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+        return json.loads(resp.read().decode("utf-8"))
 
 
-def cell(row, ident):
-    m = re.search(r"id='%s'[^>]*>([^<]*)<" % ident, row)
-    return m.group(1).strip() if m else ""
-
-
-def parse_rows(html):
-    starts = [m.start() for m in re.finditer(r"<tr[^>]*data-url=", html)] + [len(html)]
+def ff_rows(items):
     rows = []
-    for a, b in zip(starts, starts[1:]):
-        r = html[a:b]
-        ev = re.search(r'data-event="([^"]+)"', r)
-        day = re.search(r"class='\s*(\d{4}-\d\d-\d\d)'", r)
-        tm = re.search(r'calendar-date-\d">\s*([^<]+?)\s*<', r)
-        if not (ev and day and tm):
+    for it in items:
+        if (it.get("country") or "").upper() != "USD":
             continue
-        ref = re.search(r'calendar-reference">([^<]*)<', r)
+        key = FF_TITLES.get((it.get("title") or "").strip().lower())
+        if not key:
+            continue
+        try:
+            when = dt.datetime.fromisoformat(it["date"]).astimezone(WIB)
+        except (KeyError, ValueError):
+            continue
         rows.append({
-            "event": ev.group(1).strip().lower(),
-            "day": day.group(1),
-            "time": tm.group(1).strip(),
-            "ref": ref.group(1).strip() if ref else "",
-            "actual": cell(r, "actual"),
-            "previous": cell(r, "previous"),
-            "consensus": cell(r, "consensus"),
+            "event": key,
+            "when": when,
+            "actual": (it.get("actual") or "").strip(),  # feed saat ini tidak punya; jaga-jaga
+            "previous": (it.get("previous") or "").strip(),
+            "consensus": (it.get("forecast") or "").strip(),
         })
     return rows
 
 
-def to_wib(day, time_str):
-    try:
-        t = dt.datetime.strptime(f"{day} {time_str}", "%Y-%m-%d %I:%M %p")
-    except ValueError:
-        return None
-    return t.replace(tzinfo=dt.timezone.utc).astimezone(WIB)
+def ref_for(key, when):
+    """Periode yang dirilis, ditebak dari tanggal rilis (feed tidak menyertakannya)."""
+    d = when.date()
+    if key == "initial jobless claims":
+        sat = d - dt.timedelta(days=(d.weekday() - 5) % 7 or 7)
+        return f"pekan {sat.day} {list(BULAN.values())[sat.month - 1]}"
+    if key in ("fed interest rate decision", "fomc minutes"):
+        return ""
+    if key.startswith("gdp"):
+        q = ((d.month - 1) // 3 - 1) % 4 + 1
+        return f"Q{q}"
+    if key == "michigan consumer sentiment prel":
+        return f"{list(BULAN.values())[d.month - 1]} awal"
+    prev = (d.replace(day=1) - dt.timedelta(days=1)).month
+    return list(BULAN.values())[prev - 1]
 
 
 def fmt(v):
@@ -138,27 +175,19 @@ def direction(actual, consensus, polarity):
     return "dn" if hawkish else "up"
 
 
-def ref_label(key, ref):
-    ref = ref.upper()
-    if key == "initial jobless claims":
-        m = re.fullmatch(r"([A-Z]{3})/(\d\d)", ref)
-        return f"pekan {int(m.group(2))} {BULAN.get(m.group(1), m.group(1))}" if m else ref.lower()
-    if key == "michigan consumer sentiment prel" and ref in BULAN:
-        return f"{BULAN[ref]} awal"
-    if re.fullmatch(r"Q\d", ref):
-        return ref
-    return BULAN.get(ref, ref.title() if ref else "")
-
-
 def main():
-    today = dt.datetime.now(dt.timezone.utc).date()
-    start = today - dt.timedelta(days=LOOKBACK_DAYS)
-    end = today + dt.timedelta(days=LOOKAHEAD_DAYS)
-
-    html = fetch_html(start.isoformat(), end.isoformat())
-    rows = parse_rows(html)
+    try:
+        rows = ff_rows(fetch_json(FEED))
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            # Batas laju feed: lewati run ini saja, run 15 menit berikutnya mencoba lagi.
+            print("Feed membalas 429 (batas laju) - dilewati, coba lagi run berikutnya.")
+            return
+        sys.exit(f"Feed gagal: HTTP {e.code}")
+    except (urllib.error.URLError, ValueError) as e:
+        sys.exit(f"Feed gagal: {e}")
     if not rows:
-        sys.exit("Tidak ada baris kalender yang terbaca - struktur halaman mungkin berubah.")
+        sys.exit("Tidak ada baris USD terpantau di feed - format feed mungkin berubah.")
 
     doc = json.loads(DATA.read_text(encoding="utf-8"))
     events = doc["events"]
@@ -175,9 +204,7 @@ def main():
         if key not in TRACKED:
             continue
         name, impact, pol = TRACKED[key]
-        when = to_wib(row["day"], row["time"])
-        if when is None:
-            continue
+        when = row["when"]
         date = when.date()
 
         tol = 2 if key == "initial jobless claims" else 12
@@ -201,10 +228,10 @@ def main():
 
         if match is None:
             ev = {"date": new["date"], "t": new["t"], "key": key, "e": name,
-                  "r": ref_label(key, row["ref"]), "i": impact,
+                  "r": ref_for(key, when), "i": impact,
                   "p": new["p"], "c": new["c"], "a": new["a"], "x": new["x"]}
-            if key.startswith("gdp") and row["ref"]:
-                ev["e"] = f'{name.split(" · ")[0]} · {row["ref"].upper()} {name.split(" · ")[1]}'
+            if key.startswith("gdp"):
+                ev["e"] = f'{name.split(" · ")[0]} · {ev["r"]} {name.split(" · ")[1]}'
             events.append(ev)
             if ev["a"] is not None and fresh(when):
                 released.append(ev)
