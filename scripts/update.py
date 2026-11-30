@@ -538,5 +538,41 @@ def main():
         sys.exit(feed_error)
 
 
+def cek_sumber():
+    """Uji kunci API tanpa menyentuh events.json. Kunci tidak pernah dicetak."""
+    gagal = False
+    fred_key = os.environ.get("FRED_API_KEY", "").strip()
+    if not fred_key:
+        print("FRED: secret FRED_API_KEY kosong / belum terbaca workflow.")
+        gagal = True
+    else:
+        q = urllib.parse.urlencode({"series_id": "UNRATE", "api_key": fred_key, "file_type": "json",
+                                    "sort_order": "desc", "limit": 1})
+        try:
+            obs = fetch_json(f"{FRED_URL}?{q}")["observations"][0]
+            print(f"FRED: kunci OK (UNRATE {obs['date']} = {obs['value']}).")
+        except urllib.error.HTTPError as e:
+            print(f"FRED: kunci DITOLAK (HTTP {e.code}) - cek ulang isi secret FRED_API_KEY.")
+            gagal = True
+        except (urllib.error.URLError, ValueError, KeyError, IndexError) as e:
+            print(f"FRED: tidak bisa dihubungi ({type(e).__name__}).")
+            gagal = True
+
+    cache = {}
+    bls_prefetch(["UNRATE"], dt.date.today().year - 1, dt.date.today().year, cache)
+    pakai_key = "dengan" if os.environ.get("BLS_API_KEY", "").strip() else "tanpa"
+    if cache.get("UNRATE"):
+        last = max(cache["UNRATE"])
+        print(f"BLS: OK {pakai_key} kunci (LNS14000000 {last} = {cache['UNRATE'][last]}).")
+    else:
+        print(f"BLS: gagal ({pakai_key} kunci) - lihat pesan di atas.")
+        gagal = True
+    if gagal:
+        sys.exit(1)
+
+
 if __name__ == "__main__":
-    main()
+    if "--cek-sumber" in sys.argv:
+        cek_sumber()
+    else:
+        main()

@@ -9,6 +9,10 @@ on:
         description: "Kirim pesan uji ke Telegram"
         type: boolean
         default: false
+      test_fred:
+        description: "Uji kunci FRED/BLS (tidak mengubah data)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,6 +32,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Uji kunci sumber aktual
+        if: ${{ inputs.test_fred }}
+        run: python scripts/update.py --cek-sumber
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
 
       - name: Tarik kalender dan perbarui JSON
         run: python scripts/update.py
