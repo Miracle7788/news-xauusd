@@ -1,8 +1,12 @@
 """Tarik kalender ekonomi AS dan perbarui data/events.json.
 
 Sumber: feed publik FairEconomy (ForexFactory) ff_calendar_thisweek.json, yang
-memberi jam rilis, previous, dan konsensus minggu berjalan. Feed ini TIDAK memuat angka
-aktual, jadi kolom aktual tetap diisi manual.
+memberi jam rilis, previous, dan konsensus minggu berjalan (feed ini tanpa angka aktual).
+
+Aktual diisi dari FRED API (butuh secret FRED_API_KEY) setelah jam rilis lewat, dihitung
+dari seri resmi (selisih / % perubahan). Keputusan FOMC dibaca dari RSS pers Federal
+Reserve. ISM, Michigan, dan Core PPI (m/m & y/y; definisi sumber lama tak cocok dengan
+seri BLS mana pun) tidak punya sumber otomatis: tetap manual.
 
 Sejak 11 Nov 2026 tabel kalender TradingEconomics ada di balik AWS WAF (challenge/CAPTCHA
 untuk klien non-browser); sumber itu sengaja dilepas, jangan dicoba ditembus.
@@ -12,12 +16,14 @@ File JSON hanya ditulis kalau ada angka yang berubah, supaya tidak ada commit ko
 """
 
 import datetime as dt
+import email.utils
 import json
 import os
 import pathlib
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -175,19 +181,205 @@ def direction(actual, consensus, polarity):
     return "dn" if hawkish else "up"
 
 
+# ---------------------------------------------------------------------------
+# Aktual dari FRED
+# kunci -> (seri FRED, cara hitung, pembagi, satuan)
+#   diff : nilai periode - periode sebelumnya   level : nilai periode
+#   pct1 : % perubahan 1 periode                pct12 : % perubahan 12 bulan
+# Divalidasi 30 Nov 2026: rilis terakhir tiap seri sama persis dengan aktual tercatat
+# (rilis lebih lama berbeda karena FRED kini memuat angka revisi).
+FRED_SPEC = {
+    "non farm payrolls": ("PAYEMS", "diff", 1, "K"),
+    "unemployment rate": ("UNRATE", "level", 1, "%"),
+    "average hourly earnings mom": ("CES0500000003", "pct1", 1, "%"),
+    "average hourly earnings yoy": ("CES0500000003", "pct12", 1, "%"),
+    "adp employment change": ("ADPMNUSNERSA", "diff", 1000, "K"),
+    "jolts job openings": ("JTSJOL", "level", 1000, "jt"),
+    "initial jobless claims": ("ICSA", "level", 1000, "K"),
+    "inflation rate mom": ("CPIAUCSL", "pct1", 1, "%"),
+    "inflation rate yoy": ("CPIAUCNS", "pct12", 1, "%"),
+    "core inflation rate mom": ("CPILFESL", "pct1", 1, "%"),
+    "core inflation rate yoy": ("CPILFENS", "pct12", 1, "%"),
+    "ppi mom": ("PPIFIS", "pct1", 1, "%"),
+    "ppi yoy": ("PPIFID", "pct12", 1, "%"),
+    "retail sales mom": ("RSAFS", "pct1", 1, "%"),
+    "pce price index yoy": ("PCEPI", "pct12", 1, "%"),
+    "core pce price index yoy": ("PCEPILFE", "pct12", 1, "%"),
+    "core pce price index mom": ("PCEPILFE", "pct1", 1, "%"),
+    "gdp growth rate qoq adv": ("A191RL1Q225SBEA", "level", 1, "%"),
+    "gdp growth rate qoq 2nd est": ("A191RL1Q225SBEA", "level", 1, "%"),
+    "gdp growth rate qoq final": ("A191RL1Q225SBEA", "level", 1, "%"),
+}
+FRED_URL = "https://api.stlouisfed.org/fred/series/observations"
+FED_RSS = "https://www.federalreserve.gov/feeds/press_monetary.xml"
+ACTUAL_WINDOW = dt.timedelta(days=7)  # rilis yang lebih lama dari ini dibiarkan manual
+
+
+def release_time(ev):
+    try:
+        h, m = (int(x) for x in ev["t"].split("."))
+        return dt.datetime.fromisoformat(ev["date"]).replace(hour=h, minute=m, tzinfo=WIB)
+    except (KeyError, ValueError):
+        return None
+
+
+def ref_period(ev, when):
+    """Tanggal observasi FRED untuk periode yang dirilis, dari label 'r' (fallback: tebakan)."""
+    key = ev["key"]
+    r = (ev.get("r") or "").strip() or ref_for(key, when)
+    names = [b.lower() for b in BULAN.values()]
+    if key == "initial jobless claims":
+        m = re.fullmatch(r"pekan (\d+) (\w+)", r)
+        if not m or m.group(2).lower() not in names:
+            return None
+        mon = names.index(m.group(2).lower()) + 1
+        year = when.year - 1 if mon > when.month else when.year
+        return dt.date(year, mon, int(m.group(1)))
+    if key.startswith("gdp"):
+        m = re.search(r"Q([1-4])", r)
+        if not m:
+            return None
+        mon = 3 * int(m.group(1)) - 2
+    else:
+        word = r.split()[0].lower() if r else ""
+        if word not in names:
+            return None
+        mon = names.index(word) + 1
+    year = when.year - 1 if mon > when.month else when.year
+    return dt.date(year, mon, 1)
+
+
+def months_back(d, n):
+    y, m = divmod(d.year * 12 + d.month - 1 - n, 12)
+    return dt.date(y, m + 1, 1)
+
+
+def fred_series(series, start, api_key, cache):
+    if series not in cache:
+        q = urllib.parse.urlencode({"series_id": series, "api_key": api_key, "file_type": "json",
+                                    "observation_start": start.isoformat()})
+        data = fetch_json(f"{FRED_URL}?{q}")
+        cache[series] = {o["date"]: float(o["value"]) for o in data.get("observations", [])
+                         if o.get("value") not in (None, "", ".")}
+    return cache[series]
+
+
+def fred_actual(key, period, api_key, cache):
+    series, how, div, unit = FRED_SPEC[key]
+    obs = fred_series(series, months_back(period, 14), api_key, cache)
+    cur = obs.get(period.isoformat())
+    if cur is None:
+        return None  # FRED belum memuat periode ini
+    if how == "level":
+        v = cur / div
+    else:
+        if how == "pct12":
+            prev_d = months_back(period, 12)
+        elif key == "initial jobless claims":
+            prev_d = period - dt.timedelta(days=7)
+        else:
+            prev_d = months_back(period, 1)
+        prev = obs.get(prev_d.isoformat())
+        if prev is None:
+            return None  # mis. CPI Okt 2025 tidak pernah terbit (shutdown)
+        v = (cur - prev) / div if how == "diff" else (cur / prev - 1) * 100
+    if unit == "K":
+        s = f"{v:.0f}K"
+    elif unit == "jt":
+        s = f"{v:.2f} jt"
+    else:
+        s = f"{v:.1f}%"
+    return s.replace("-", "−").replace(".", ",")
+
+
+def parse_frac(text):
+    """'3-3/4' -> 3.75, '4' -> 4.0"""
+    whole, _, frac = text.partition("-")
+    v = float(whole)
+    if frac:
+        a, _, b = frac.partition("/")
+        v += int(a) / int(b)
+    return v
+
+
+def fomc_actual(when):
+    """Batas atas target FFR dari pernyataan FOMC yang terbit +-1 hari dari jadwal."""
+    req = urllib.request.Request(FED_RSS, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        rss = resp.read().decode("utf-8", errors="replace")
+    for item in re.findall(r"<item>(.*?)</item>", rss, re.S):
+        title = re.search(r"<title>(.*?)</title>", item, re.S)
+        if not title or "FOMC statement" not in title.group(1):
+            continue
+        pub = re.search(r"<pubDate>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</pubDate>", item, re.S)
+        link = re.search(r"<link>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</link>", item, re.S)
+        if not (pub and link):
+            continue
+        t = email.utils.parsedate_to_datetime(pub.group(1).strip())
+        if abs(t - when) > dt.timedelta(days=1):
+            continue
+        req = urllib.request.Request(link.group(1).strip(), headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            page = resp.read().decode("utf-8", errors="replace")
+        m = re.search(r"federal funds rate at ([\d/-]+) to ([\d/-]+) percent", page)
+        if not m:
+            return None
+        return f"{parse_frac(m.group(2)):g}%".replace(".", ",")
+    return None
+
+
+def fill_actuals(events, now_wib, fresh, released, changed):
+    api_key = os.environ.get("FRED_API_KEY", "").strip()
+    cache = {}
+    warned = False
+    for ev in events:
+        key = ev.get("key")
+        if ev.get("a") is not None or key not in TRACKED:
+            continue
+        when = release_time(ev)
+        if when is None or not (dt.timedelta(0) <= now_wib - when <= ACTUAL_WINDOW):
+            continue
+        try:
+            if key == "fed interest rate decision":
+                a = fomc_actual(when)
+            elif key in FRED_SPEC:
+                if not api_key:
+                    if not warned:
+                        print("FRED_API_KEY kosong - aktual FRED dilewati.")
+                        warned = True
+                    continue
+                period = ref_period(ev, when)
+                a = fred_actual(key, period, api_key, cache) if period else None
+            else:
+                continue
+        except (urllib.error.URLError, ValueError, KeyError) as e:
+            # Jangan cetak URL FRED: berisi api_key.
+            print(f"Aktual {ev['date']} {ev['e']} gagal diambil: {type(e).__name__}")
+            continue
+        if a is None:
+            continue
+        ev["a"] = a
+        ev["x"] = direction(a, ev.get("c"), TRACKED[key][2])
+        if fresh(when):
+            released.append(ev)
+        changed.append(f'= {ev["date"]} {ev["e"]}: aktual {a}')
+
+
 def main():
+    # Kegagalan feed konsensus tidak boleh menghalangi pengisian aktual: catat, lanjut, gagal di akhir.
+    rows, feed_error = [], None
     try:
         rows = ff_rows(fetch_json(FEED))
+        if not rows:
+            feed_error = "Tidak ada baris USD terpantau di feed - format feed mungkin berubah."
     except urllib.error.HTTPError as e:
         if e.code == 429:
-            # Batas laju feed: lewati run ini saja, run 15 menit berikutnya mencoba lagi.
-            print("Feed membalas 429 (batas laju) - dilewati, coba lagi run berikutnya.")
-            return
-        sys.exit(f"Feed gagal: HTTP {e.code}")
+            # Batas laju feed: lewati konsensus run ini saja, run 15 menit berikutnya mencoba lagi.
+            print("Feed membalas 429 (batas laju) - konsensus dilewati run ini.")
+        else:
+            feed_error = f"Feed gagal: HTTP {e.code}"
     except (urllib.error.URLError, ValueError) as e:
-        sys.exit(f"Feed gagal: {e}")
-    if not rows:
-        sys.exit("Tidak ada baris USD terpantau di feed - format feed mungkin berubah.")
+        feed_error = f"Feed gagal: {e}"
 
     doc = json.loads(DATA.read_text(encoding="utf-8"))
     events = doc["events"]
@@ -258,6 +450,8 @@ def main():
             match.pop("est", None)
             changed.append(f'~ {match["date"]} {match["e"]}: {before} -> {new}')
 
+    fill_actuals(events, now_wib, fresh, released, changed)
+
     notify_file = os.environ.get("NOTIFY_FILE")
     if notify_file and released:
         pathlib.Path(notify_file).write_text(json.dumps(released, ensure_ascii=False), encoding="utf-8")
@@ -265,12 +459,14 @@ def main():
 
     if not changed:
         print(f"Tidak ada perubahan ({len(rows)} baris dibaca).")
-        return
+    else:
+        events.sort(key=lambda ev: (ev["date"], ev["t"] if ev["t"][0].isdigit() else "00.00"))
+        doc["updated"] = dt.datetime.now(WIB).isoformat(timespec="minutes")
+        DATA.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print("\n".join(changed))
 
-    events.sort(key=lambda ev: (ev["date"], ev["t"] if ev["t"][0].isdigit() else "00.00"))
-    doc["updated"] = dt.datetime.now(WIB).isoformat(timespec="minutes")
-    DATA.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print("\n".join(changed))
+    if feed_error:
+        sys.exit(feed_error)
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ jobs:
         run: python scripts/update.py
         env:
           NOTIFY_FILE: ${{ runner.temp }}/notify.json
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
 
       - name: Commit kalau ada perubahan
         run: |

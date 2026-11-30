@@ -476,16 +476,18 @@
   <div class="notes">
     <div><b>Dari mana tanggalnya.</b> NFP, CPI, PPI, Retail Sales, PCE, dan GDP memakai <em>Schedule of Release Dates for Principal Federal Economic Indicators 2026</em> terbitan OMB — jadwal resmi lintas lembaga. JOLTS dari BLS, FOMC dari Federal Reserve. ISM mengikuti aturan hari kerja ke-1 dan ke-3, ADP selalu Rabu dua hari sebelum NFP. Hanya Sentimen Michigan yang masih bertanda <span class="tag" style="margin:0">pola</span>: lembaganya tidak menerbitkan jadwal setahun penuh, jadi saya pakai aturan Jumat kedua — hanya rilis 11 September yang dikonfirmasi langsung.</div>
     <div><b>Perubahan jam 1 November.</b> Amerika keluar dari daylight time pada 1 Nov 2026. Sejak itu semua rilis 08.30 ET jatuh pukul 20.30 WIB, bukan 19.30, dan FOMC pukul 02.00 WIB. Bulan Februari sampai awal Maret juga masih memakai jam musim dingin.</div>
-    <div><b>Diperbarui otomatis.</b> Robot mengecek kalender TradingEconomics setiap 15 menit. Begitu angka aktual keluar, kolom Aktual, sorotan warna, dan panah XAU terisi sendiri — biasanya 15–30 menit setelah rilis. Baris yang sudah punya angka aktual dikunci dan tidak ditulis ulang. Data dimulai Februari 2026.</div>
+    <div><b>Diperbarui otomatis.</b> Robot berjalan setiap 15 menit. Previous dan konsensus minggu berjalan diambil dari kalender ForexFactory. Begitu angka aktual keluar, kolom Aktual, sorotan warna, dan panah XAU terisi sendiri dari data resmi di FRED (Federal Reserve Bank of St. Louis), dan keputusan suku bunga dari pernyataan FOMC — biasanya 15–30 menit setelah rilis. ISM, Sentimen Michigan, dan Core PPI masih diisi manual. Baris yang sudah punya angka aktual dikunci dan tidak ditulis ulang. Data dimulai Februari 2026.</div>
     <div><b>Previous bukan aktual bulan lalu.</b> Angka previous adalah nilai bulan sebelumnya seperti dicatat saat rilis. Data ketenagakerjaan AS sering direvisi besar, jadi wajar kalau tidak sama dengan kolom aktual di baris sebelumnya.</div>
   </div>
 
   <footer>
     <div><a href="index.html">← Data previous · perkiraan · aktual 2026</a></div>
-    <div>Nilai previous, konsensus, dan aktual dari kalender ekonomi MQL5 dan TradingEconomics. Tanggal rilis resmi dari BLS, BEA, dan Federal Reserve. Halaman ini rangkuman jadwal dan data, bukan rekomendasi entry.</div>
+    <div>Nilai previous, konsensus, dan aktual dari kalender ekonomi MQL5 dan TradingEconomics (sampai November 2026), lalu ForexFactory untuk konsensus serta FRED dan Federal Reserve untuk aktual. Tanggal rilis resmi dari BLS, BEA, dan Federal Reserve. Halaman ini rangkuman jadwal dan data, bukan rekomendasi entry.</div>
     <div class="srcs">
       <a href="https://www.mql5.com/en/economic-calendar/united-states">MQL5 · kalender AS</a>
       <a href="https://tradingeconomics.com/united-states/calendar">TradingEconomics</a>
+      <a href="https://www.forexfactory.com/calendar">ForexFactory · kalender</a>
+      <a href="https://fred.stlouisfed.org/">FRED · data resmi</a>
       <a href="https://www.census.gov/economic-indicators/econcards/assets/pdf/censusreleaseglance_2026.pdf">OMB · jadwal indikator utama 2026</a>
       <a href="https://www.bls.gov/schedule/2026/home.htm">BLS · jadwal rilis 2026</a>
       <a href="https://www.bea.gov/news/schedule">BEA · jadwal rilis</a>
