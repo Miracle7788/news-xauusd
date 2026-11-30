@@ -3,8 +3,9 @@
 Sumber: feed publik FairEconomy (ForexFactory) ff_calendar_thisweek.json, yang
 memberi jam rilis, previous, dan konsensus minggu berjalan (feed ini tanpa angka aktual).
 
-Aktual diisi dari FRED API (butuh secret FRED_API_KEY) setelah jam rilis lewat, dihitung
-dari seri resmi (selisih / % perubahan). Keputusan FOMC dibaca dari RSS pers Federal
+Aktual diisi setelah jam rilis lewat, dihitung dari seri resmi (selisih / % perubahan):
+seri terbitan BLS (NFP, pengangguran, upah, JOLTS, CPI, PPI) langsung dari API BLS
+(secret BLS_API_KEY opsional), sisanya dan cadangannya dari FRED API (secret FRED_API_KEY). Keputusan FOMC dibaca dari RSS pers Federal
 Reserve. ISM, Michigan, dan Core PPI (m/m & y/y; definisi sumber lama tak cocok dengan
 seri BLS mana pun) tidak punya sumber otomatis: tetap manual.
 
@@ -212,6 +213,24 @@ FRED_SPEC = {
 }
 FRED_URL = "https://api.stlouisfed.org/fred/series/observations"
 FED_RSS = "https://www.federalreserve.gov/feeds/press_monetary.xml"
+
+# Seri yang aslinya terbitan BLS diambil langsung dari API BLS (datanya keluar tepat 08.30 ET),
+# FRED hanya cadangan. Seri FRED -> ID seri BLS (nilainya identik; FRED menyalin dari BLS).
+# Key BLS opsional (secret BLS_API_KEY): tanpa key berlaku batas v1, 25 query/hari; skrip ini
+# hanya bertanya saat ada rilis yang menunggu aktual, satu query untuk semua seri.
+BLS_URL = "https://api.bls.gov/publicAPI/v2/timeseries/data/"
+BLS_IDS = {
+    "PAYEMS": "CES0000000001",
+    "UNRATE": "LNS14000000",
+    "CES0500000003": "CES0500000003",
+    "JTSJOL": "JTS000000000000000JOL",
+    "CPIAUCSL": "CUSR0000SA0",
+    "CPIAUCNS": "CUUR0000SA0",
+    "CPILFESL": "CUSR0000SA0L1E",
+    "CPILFENS": "CUUR0000SA0L1E",
+    "PPIFIS": "WPSFD4",
+    "PPIFID": "WPUFD4",
+}
 ACTUAL_WINDOW = dt.timedelta(days=7)  # rilis yang lebih lama dari ini dibiarkan manual
 
 
@@ -254,8 +273,48 @@ def months_back(d, n):
     return dt.date(y, m + 1, 1)
 
 
+class NoFredKey(Exception):
+    pass
+
+
+def bls_prefetch(series_list, start_year, end_year, cache):
+    """Satu POST ke BLS untuk semua seri; hasil disimpan di cache dengan nama seri FRED."""
+    ids = {BLS_IDS[s]: s for s in series_list if s in BLS_IDS and s not in cache}
+    if not ids:
+        return
+    body = {"seriesid": sorted(ids), "startyear": str(start_year), "endyear": str(end_year)}
+    key = os.environ.get("BLS_API_KEY", "").strip()
+    if key:
+        body["registrationkey"] = key
+    req = urllib.request.Request(BLS_URL, data=json.dumps(body).encode("utf-8"),
+                                 headers={"User-Agent": UA, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, ValueError) as e:
+        print(f"BLS gagal ({type(e).__name__}) - pakai FRED.")
+        return
+    if data.get("status") != "REQUEST_SUCCEEDED":
+        print(f"BLS menolak: {' '.join(data.get('message') or [])[:200]} - pakai FRED.")
+        return
+    for s in data.get("Results", {}).get("series", []):
+        obs = {}
+        for o in s.get("data", []):
+            per = o.get("period", "")
+            if not re.fullmatch(r"M(0[1-9]|1[0-2])", per):
+                continue
+            try:
+                obs[f'{o["year"]}-{per[1:]}-01'] = float(o["value"])
+            except (KeyError, ValueError):
+                continue  # mis. "-" untuk bulan yang tidak terbit
+        if s.get("seriesID") in ids and obs:
+            cache[ids[s["seriesID"]]] = obs
+
+
 def fred_series(series, start, api_key, cache):
     if series not in cache:
+        if not api_key:
+            raise NoFredKey(series)
         q = urllib.parse.urlencode({"series_id": series, "api_key": api_key, "file_type": "json",
                                     "observation_start": start.isoformat()})
         data = fetch_json(f"{FRED_URL}?{q}")
@@ -269,7 +328,7 @@ def fred_actual(key, period, api_key, cache):
     obs = fred_series(series, months_back(period, 14), api_key, cache)
     cur = obs.get(period.isoformat())
     if cur is None:
-        return None  # FRED belum memuat periode ini
+        return None  # sumber belum memuat periode ini
     if how == "level":
         v = cur / div
     else:
@@ -332,6 +391,8 @@ def fill_actuals(events, now_wib, fresh, released, changed):
     api_key = os.environ.get("FRED_API_KEY", "").strip()
     cache = {}
     warned = False
+
+    pending = []
     for ev in events:
         key = ev.get("key")
         if ev.get("a") is not None or key not in TRACKED:
@@ -339,19 +400,27 @@ def fill_actuals(events, now_wib, fresh, released, changed):
         when = release_time(ev)
         if when is None or not (dt.timedelta(0) <= now_wib - when <= ACTUAL_WINDOW):
             continue
+        period = ref_period(ev, when) if key in FRED_SPEC else None
+        pending.append((ev, key, when, period))
+
+    bls_needed = [FRED_SPEC[k][0] for _, k, _, p in pending if p and k in FRED_SPEC]
+    if bls_needed:
+        first = min(p for _, k, _, p in pending if p and k in FRED_SPEC)
+        bls_prefetch(bls_needed, first.year - 2, now_wib.year, cache)
+
+    for ev, key, when, period in pending:
         try:
             if key == "fed interest rate decision":
                 a = fomc_actual(when)
             elif key in FRED_SPEC:
-                if not api_key:
-                    if not warned:
-                        print("FRED_API_KEY kosong - aktual FRED dilewati.")
-                        warned = True
-                    continue
-                period = ref_period(ev, when)
                 a = fred_actual(key, period, api_key, cache) if period else None
             else:
                 continue
+        except NoFredKey:
+            if not warned:
+                print("FRED_API_KEY kosong - aktual dari FRED dilewati.")
+                warned = True
+            continue
         except (urllib.error.URLError, ValueError, KeyError) as e:
             # Jangan cetak URL FRED: berisi api_key.
             print(f"Aktual {ev['date']} {ev['e']} gagal diambil: {type(e).__name__}")
