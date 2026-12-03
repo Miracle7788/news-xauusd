@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-02T16:27+07:00",
+ "updated": "2026-12-03T18:57+07:00",
  "source": "MQL5 + TradingEconomics; jadwal OMB/BLS/BEA/Fed",
  "events": [
   {
@@ -2499,8 +2499,8 @@
    "i": "md",
    "p": "86K",
    "c": "80K",
-   "a": null,
-   "x": "?"
+   "a": "76K",
+   "x": "up"
   },
   {
    "date": "2026-12-03",
