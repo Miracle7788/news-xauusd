@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-17T21:38+07:00",
+ "updated": "2026-12-20T18:12+07:00",
  "source": "MQL5 + TradingEconomics; jadwal OMB/BLS/BEA/Fed",
  "events": [
   {
@@ -2737,8 +2737,8 @@
    "e": "Core PCE m/m",
    "r": "Nov",
    "i": "hi",
-   "p": "—",
-   "c": "—",
+   "p": "0,3%",
+   "c": "0,2%",
    "a": null,
    "x": "?"
   },
@@ -2749,8 +2749,8 @@
    "e": "GDP q/q · Q3 final",
    "r": "Q3",
    "i": "lo",
-   "p": "2,2%",
-   "c": "—",
+   "p": "4,3%",
+   "c": "4,3%",
    "a": null,
    "x": "?"
   },
@@ -2785,8 +2785,8 @@
    "e": "Klaim Pengangguran Awal",
    "r": "pekan 19 Des",
    "i": "md",
-   "p": "—",
-   "c": "—",
+   "p": "181K",
+   "c": "190K",
    "a": null,
    "x": "?"
   },
