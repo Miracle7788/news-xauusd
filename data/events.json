@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T22:30+07:00",
+ "updated": "2026-12-27T15:26+07:00",
  "source": "MQL5 + TradingEconomics; jadwal OMB/BLS/BEA/Fed",
  "events": [
   {
@@ -2821,8 +2821,8 @@
    "e": "Klaim Pengangguran Awal",
    "r": "pekan 26 Des",
    "i": "md",
-   "p": "—",
-   "c": "—",
+   "p": "181K",
+   "c": "189K",
    "a": null,
    "x": "?"
   }
