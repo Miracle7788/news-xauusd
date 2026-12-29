@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-27T15:26+07:00",
+ "updated": "2026-12-29T07:31+07:00",
  "source": "MQL5 + TradingEconomics; jadwal OMB/BLS/BEA/Fed",
  "events": [
   {
@@ -2822,7 +2822,7 @@
    "r": "pekan 26 Des",
    "i": "md",
    "p": "181K",
-   "c": "189K",
+   "c": "188K",
    "a": null,
    "x": "?"
   }
